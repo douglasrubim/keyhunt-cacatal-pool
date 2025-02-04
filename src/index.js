@@ -1,4 +1,5 @@
-import fs from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import fs from "node:fs/promises";
 import CoinKey from "coinkey";
 import "dotenv/config";
 
@@ -12,60 +13,64 @@ if (!additionalAddress)
 	throw new Error("ADDITIONAL_ADDRESS is required in .env file");
 
 async function fetchBlockData() {
-	const response = await fetch(apiUrl, {
-		headers: { "pool-token": poolToken },
-	});
+	try {
+		const response = await fetch(apiUrl, {
+			headers: { "pool-token": poolToken },
+		});
+		return await response.json();
+	} catch (error) {
+		console.error("Error fetching block data:", error);
 
-	return response.json();
+		throw error;
+	}
 }
 
-function getInputRanges(blockData) {
+async function getInputRanges(blockData) {
 	try {
-		fs.writeFileSync(
-			"input.txt",
-			[additionalAddress, ...blockData.checkwork_addresses].join("\n"),
-			"utf-8",
-		);
+		const addresses = [additionalAddress, ...blockData.checkwork_addresses];
+		await fs.writeFile("input.txt", addresses.join("\n"), "utf-8");
 	} catch (error) {
 		console.error("Failed to write addresses to input.txt:", error);
 	}
 
 	const { start, end } = blockData.range;
-
 	const rangeStart = BigInt(start);
 	const rangeEnd = BigInt(end);
-
 	return { rangeStart, rangeEnd };
 }
 
-function loadAddresses() {
-	const data = fs.readFileSync("input.txt", "utf-8");
-
-	return data
-		.split(/\r?\n/)
-		.map((line) => line.trim())
-		.filter((line) => line.length > 0);
+async function loadAddresses() {
+	try {
+		const data = await fs.readFile("input.txt", "utf-8");
+		return data
+			.split(/\r?\n/)
+			.map((line) => line.trim())
+			.filter(Boolean);
+	} catch (error) {
+		console.error("Error reading input.txt:", error);
+		throw error;
+	}
 }
 
-function updateRangeStartWithProgress(
-	rangeStart,
-	rangeEnd,
-	progressFile = "progress.txt",
-) {
+async function updateRangeStartWithProgress(rangeStart, rangeEnd) {
 	try {
-		const progressData = fs.readFileSync(progressFile, "utf-8").trim();
+		if (existsSync("progress.txt")) {
+			const progressData = (await fs.readFile("progress.txt", "utf-8")).trim();
 
-		if (progressData) {
-			let progressValue;
+			if (progressData) {
+				let progressValue;
 
-			if (progressData.startsWith("0x") || progressData.startsWith("0X"))
-				progressValue = BigInt(progressData);
-			else progressValue = BigInt(`0x${progressData}`);
+				if (progressData.startsWith("0x") || progressData.startsWith("0X"))
+					progressValue = BigInt(progressData);
+				else progressValue = BigInt(`0x${progressData}`);
 
-			if (progressValue >= rangeStart && progressValue <= rangeEnd)
-				return progressValue;
+				if (progressValue >= rangeStart && progressValue <= rangeEnd)
+					return progressValue;
+			}
 		}
-	} catch {}
+	} catch (error) {
+		console.error("Error updating range start with progress:", error);
+	}
 
 	return rangeStart;
 }
@@ -97,6 +102,7 @@ function reportProgress(
 
 	if (now - lastReportTime >= 1000) {
 		const elapsedSeconds = (now - lastReportTime) / 1000;
+
 		const keysPerSecond = keysSinceLastReport / elapsedSeconds;
 
 		let displaySpeed;
@@ -125,7 +131,7 @@ function reportProgress(
 			`[${displaySpeed.toFixed(2)} ${unit}] [${progress}%] PubK: ${publicKey} | Priv: 0x${candidatePrivateKey.toString("hex")}`,
 		);
 
-		fs.writeFileSync("progress.txt", key.toString(16));
+		writeFileSync("progress.txt", key.toString(16));
 
 		return { lastReportTime: now, keysSinceLastReport: 0 };
 	}
@@ -140,7 +146,7 @@ function handleMatchingAddress(publicKey, candidatePrivateKey, addresses) {
 		`FOUND!!!! 🎉🎉🎉🎉🎉\nPublic key: ${publicKey} | Private key: 0x${candidatePrivateKey.toString("hex")}`,
 	);
 
-	fs.appendFileSync(
+	appendFileSync(
 		"output.txt",
 		`${publicKey},0x${candidatePrivateKey.toString("hex")}\n`,
 	);
@@ -155,16 +161,16 @@ function runKeySearch(rangeStart, rangeEnd, addresses) {
 	);
 	console.log("===================================");
 
-	let counter = 0;
 	let keysSinceLastReport = 0;
 	let lastReportTime = Date.now();
+	let key = rangeStart;
 
-	for (let key = rangeStart; key <= rangeEnd; key++) {
-		counter++;
+	while (key <= rangeEnd) {
 		keysSinceLastReport++;
 
 		const candidateHex = key.toString(16);
 		const candidatePrivateKey = hexToPrivateKey(candidateHex);
+
 		const publicKey = generatePublic(candidatePrivateKey);
 
 		const progressInfo = reportProgress(
@@ -181,12 +187,14 @@ function runKeySearch(rangeStart, rangeEnd, addresses) {
 		keysSinceLastReport = progressInfo.keysSinceLastReport;
 
 		handleMatchingAddress(publicKey, candidatePrivateKey, addresses);
+
+		key++;
 	}
 }
 
-function clearOutputFile() {
+async function clearOutputFile() {
 	try {
-		fs.writeFileSync("output.txt", "");
+		await fs.writeFile("output.txt", "");
 	} catch (error) {
 		console.error("Failed to clear output file:", error);
 	}
@@ -194,16 +202,18 @@ function clearOutputFile() {
 
 async function processOutputFile() {
 	try {
-		const inputFile = fs.readFileSync("input.txt", "utf-8");
+		const inputFile = await fs.readFile("input.txt", "utf-8");
 
 		const addresses = inputFile.split("\n").filter(Boolean).slice(1);
 
-		const outputFile = fs.readFileSync("output.txt", "utf-8");
+		const outputFile = await fs.readFile("output.txt", "utf-8");
 
 		const addressToPrivateKey = {};
 
 		for (const line of outputFile.split("\n")) {
 			const trimmedLine = line.trim();
+
+			if (!trimmedLine) continue;
 
 			const [publicKey, privateKey] = trimmedLine.split(",");
 
@@ -217,51 +227,63 @@ async function processOutputFile() {
 				process.exit(0);
 			}
 		}
-
-		if (addressToPrivateKey !== addresses.length) {
+		if (Object.keys(addressToPrivateKey).length !== addresses.length) {
 			console.log(
 				`Found ${Object.keys(addressToPrivateKey).length} out of ${addresses.length} addresses.`,
 			);
 
-			return clearOutputFile();
+			await clearOutputFile();
+
+			return;
 		}
 
-		const sortedAddresses = addresses.reduce((ordered, address) => {
-			if (addressToPrivateKey[address] !== undefined)
-				ordered[address] = addressToPrivateKey[address];
+		const sortedPrivateKeys = addresses
+			.map((address) => addressToPrivateKey[address])
+			.filter(Boolean);
 
-			return ordered;
-		}, {});
-
-		const sortedPrivateKeys = Object.values(sortedAddresses);
-
-		await fetch(apiUrl, {
+		const response = await fetch(apiUrl, {
 			method: "POST",
 			headers: {
 				"Content-Type": "application/json",
 				"pool-token": poolToken,
 			},
-			body: { privateKeys: sortedPrivateKeys },
+			body: JSON.stringify({ privateKeys: sortedPrivateKeys }),
 		});
 
-		console.log("Block validated successfully!");
+		if (!response.ok)
+			console.error("Failed to validate block:", await response.text());
+		else console.log("Block validated successfully!");
 	} catch (error) {
 		console.error("Failed to process output file:", error);
 	}
 }
 
 async function main() {
-	const blockData = await fetchBlockData();
+	try {
+		const blockData = await fetchBlockData();
 
-	const { rangeStart: inputRangeStart, rangeEnd } = getInputRanges(blockData);
+		const { rangeStart: inputRangeStart, rangeEnd } =
+			await getInputRanges(blockData);
 
-	const rangeStart = updateRangeStartWithProgress(inputRangeStart, rangeEnd);
+		const rangeStart = await updateRangeStartWithProgress(
+			inputRangeStart,
+			rangeEnd,
+		);
 
-	const addresses = loadAddresses();
+		const addresses = await loadAddresses();
 
-	runKeySearch(rangeStart, rangeEnd, addresses);
+		runKeySearch(rangeStart, rangeEnd, addresses);
 
-	await processOutputFile();
+		await processOutputFile();
+	} catch (error) {
+		console.error("Error in main execution:", error);
+	}
 }
 
-while (true) await main();
+(async function run() {
+	while (true) {
+		await main();
+
+		await new Promise((resolve) => setTimeout(resolve, 1000));
+	}
+})();
