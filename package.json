@@ -1,0 +1,23 @@
+{
+	"name": "keyhunt-cacatal-pool",
+	"version": "1.0.0",
+	"main": "index.js",
+	"author": {
+		"name": "Douglas Rubim",
+		"email": "douglasrubims@gmail.com",
+		"url": "https://github.com/douglasrubims"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/douglasrubims/keyhunt-cacatal-pool.git"
+	},
+	"license": "MIT",
+	"type": "module",
+	"scripts": {
+		"start": "node src/index.js"
+	},
+	"dependencies": {
+		"coinkey": "^3.0.0",
+		"dotenv": "^16.4.7"
+	}
+}
