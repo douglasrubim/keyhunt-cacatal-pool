@@ -19,7 +19,7 @@ KeyHunt Caçatal Pool is a Node.js project designed for searching and validating
 
 1. **Clone o repositório: / Clone the repository:**
    ```
-   git clone https://github.com/douglasrubims/keyhunt-cacatal-pool.git
+   git clone https://github.com/douglasrubim/keyhunt-cacatal-pool.git
    ```
 
 2. **Acesse o diretório do projeto: / Navigate to the project directory:**

@@ -5,11 +5,11 @@
 	"author": {
 		"name": "Douglas Rubim",
 		"email": "douglasrubims@gmail.com",
-		"url": "https://github.com/douglasrubims"
+		"url": "https://github.com/douglasrubim"
 	},
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/douglasrubims/keyhunt-cacatal-pool.git"
+		"url": "https://github.com/douglasrubim/keyhunt-cacatal-pool.git"
 	},
 	"license": "MIT",
 	"type": "module",
